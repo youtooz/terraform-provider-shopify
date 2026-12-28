@@ -4,6 +4,7 @@ package metaobjectdefinition
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
@@ -79,14 +80,26 @@ type accessModel struct {
 }
 
 type capabilitiesModel struct {
-	Publishable  types.Bool `tfsdk:"publishable"`
-	Translatable types.Bool `tfsdk:"translatable"`
-	Renderable   types.Bool `tfsdk:"renderable"`
+	Publishable                  types.Bool   `tfsdk:"publishable"`
+	Translatable                 types.Bool   `tfsdk:"translatable"`
+	Renderable                   types.Bool   `tfsdk:"renderable"`
+	RenderableMetaTitleKey       types.String `tfsdk:"renderable_meta_title_key"`
+	RenderableMetaDescriptionKey types.String `tfsdk:"renderable_meta_description_key"`
+	OnlineStore                  types.Bool   `tfsdk:"online_store"`
+	OnlineStoreURLHandle         types.String `tfsdk:"online_store_url_handle"`
 }
 
 var (
 	accessAttrTypes       = map[string]attr.Type{"admin": types.StringType, "storefront": types.StringType, "customer_account": types.StringType}
-	capabilitiesAttrTypes = map[string]attr.Type{"publishable": types.BoolType, "translatable": types.BoolType, "renderable": types.BoolType}
+	capabilitiesAttrTypes = map[string]attr.Type{
+		"publishable":                     types.BoolType,
+		"translatable":                    types.BoolType,
+		"renderable":                      types.BoolType,
+		"renderable_meta_title_key":       types.StringType,
+		"renderable_meta_description_key": types.StringType,
+		"online_store":                    types.BoolType,
+		"online_store_url_handle":         types.StringType,
+	}
 )
 
 func (r *Resource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -112,6 +125,14 @@ func (r *Resource) Schema(ctx context.Context, req resource.SchemaRequest, resp 
 	admin.PlanModifiers = []planmodifier.String{patterns.UseStateForUnknownIncludingNull()}
 	optionalBool := func(desc string) schema.BoolAttribute {
 		return schema.BoolAttribute{MarkdownDescription: desc, Optional: true, Computed: true, PlanModifiers: keepBool}
+	}
+	optionalNullableString := func(desc string) schema.StringAttribute {
+		return schema.StringAttribute{
+			MarkdownDescription: desc,
+			Optional:            true,
+			Computed:            true,
+			PlanModifiers:       []planmodifier.String{patterns.UseStateForUnknownIncludingNull()},
+		}
 	}
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "A metaobject definition and its fields. The `field` list is fully managed; other optional attributes left unset are not managed. " +
@@ -161,9 +182,13 @@ func (r *Resource) Schema(ctx context.Context, req resource.SchemaRequest, resp 
 				Computed:            true,
 				PlanModifiers:       []planmodifier.Object{objectplanmodifier.UseStateForUnknown()},
 				Attributes: map[string]schema.Attribute{
-					"publishable":  optionalBool("Entries have a draft/active status."),
-					"translatable": optionalBool("Entries can be translated."),
-					"renderable":   optionalBool("Entries can be rendered as web pages (SEO data)."),
+					"publishable":                     optionalBool("Entries have a draft/active status."),
+					"translatable":                    optionalBool("Entries can be translated."),
+					"renderable":                      optionalBool("Entries can be rendered as web pages (SEO data)."),
+					"renderable_meta_title_key":       optionalNullableString("Field key used as the SEO page title alias when `renderable = true`."),
+					"renderable_meta_description_key": optionalNullableString("Field key used as the SEO page description alias when `renderable = true`."),
+					"online_store":                    optionalBool("Entries have dedicated Online Store web pages at `/pages/<url_handle>/<entry_handle>`."),
+					"online_store_url_handle":         optionalNullableString("URL handle for Online Store web pages when `online_store = true`."),
 				},
 			},
 			"allow_data_deletion": patterns.AllowDataDeletionAttribute(what + " or one of its fields"),
@@ -198,7 +223,7 @@ func (r *Resource) Schema(ctx context.Context, req resource.SchemaRequest, resp 
 							Default:             booldefault.StaticBool(false),
 						},
 						"validations": schema.MapAttribute{
-							MarkdownDescription: "Validation name to value, as for metafield definitions.",
+							MarkdownDescription: "Validation name to value, as for metafield definitions. Use `\"self\"` in `metaobject_definition_id` (or inside JSON `metaobject_definition_ids`) for self-referential fields.",
 							ElementType:         types.StringType,
 							Optional:            true,
 						},
@@ -231,12 +256,74 @@ func (r *Resource) ValidateConfig(ctx context.Context, req resource.ValidateConf
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	if !cfg.Capabilities.IsNull() && !cfg.Capabilities.IsUnknown() {
+		var c capabilitiesModel
+		resp.Diagnostics.Append(cfg.Capabilities.As(ctx, &c, basetypes.ObjectAsOptions{})...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		hasTitle := !c.RenderableMetaTitleKey.IsNull() && !c.RenderableMetaTitleKey.IsUnknown()
+		hasDesc := !c.RenderableMetaDescriptionKey.IsNull() && !c.RenderableMetaDescriptionKey.IsUnknown()
+		if (hasTitle || hasDesc) && (c.Renderable.IsNull() || (!c.Renderable.IsUnknown() && !c.Renderable.ValueBool())) {
+			resp.Diagnostics.AddAttributeError(
+				path.Root("capabilities").AtName("renderable"),
+				"Invalid renderable capability configuration",
+				"capabilities.renderable must be true when renderable_meta_title_key or renderable_meta_description_key is set.",
+			)
+		}
+		if hasTitle && c.RenderableMetaTitleKey.ValueString() == "" {
+			resp.Diagnostics.AddAttributeError(
+				path.Root("capabilities").AtName("renderable_meta_title_key"),
+				"Invalid renderable_meta_title_key",
+				"capabilities.renderable_meta_title_key must not be empty.",
+			)
+		}
+		if hasDesc && c.RenderableMetaDescriptionKey.ValueString() == "" {
+			resp.Diagnostics.AddAttributeError(
+				path.Root("capabilities").AtName("renderable_meta_description_key"),
+				"Invalid renderable_meta_description_key",
+				"capabilities.renderable_meta_description_key must not be empty.",
+			)
+		}
+		if !c.OnlineStoreURLHandle.IsNull() && !c.OnlineStoreURLHandle.IsUnknown() {
+			if c.OnlineStore.IsNull() || (!c.OnlineStore.IsUnknown() && !c.OnlineStore.ValueBool()) {
+				resp.Diagnostics.AddAttributeError(
+					path.Root("capabilities").AtName("online_store"),
+					"Invalid online_store capability configuration",
+					"capabilities.online_store must be true when online_store_url_handle is set.",
+				)
+			}
+			if c.OnlineStoreURLHandle.ValueString() == "" {
+				resp.Diagnostics.AddAttributeError(
+					path.Root("capabilities").AtName("online_store_url_handle"),
+					"Invalid online_store_url_handle",
+					"capabilities.online_store_url_handle must not be empty.",
+				)
+			}
+		}
+	}
 	fields, ok := toFields(ctx, cfg.Fields, &resp.Diagnostics)
 	if !ok {
 		return
 	}
 	if dups := duplicateKeys(fields); len(dups) > 0 {
 		resp.Diagnostics.AddAttributeError(path.Root("field"), "Duplicate field keys", "Field keys must be unique: "+strings.Join(dups, ", "))
+	}
+	if len(fields) > 0 {
+		hasNonSelf := false
+		for _, f := range fields {
+			if !hasSelfRef(f) {
+				hasNonSelf = true
+				break
+			}
+		}
+		if !hasNonSelf {
+			resp.Diagnostics.AddAttributeError(
+				path.Root("field"),
+				"Self-referential definition needs at least one non-self field",
+				"At least one field must not reference \"self\" so the metaobject definition can be created before self-referential fields are added.",
+			)
+		}
 	}
 }
 
@@ -277,17 +364,39 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 		return
 	}
 
+	var initialFields []field
+	initialKeys := map[string]bool{}
+	for _, f := range fields {
+		if !hasSelfRef(f) {
+			initialFields = append(initialFields, f)
+			initialKeys[f.Key] = true
+		}
+	}
+	hasSelfRefs := len(initialFields) < len(fields)
+
+	displayNameKey := patterns.ConfiguredString(cfg.DisplayNameKey)
+	var deferredDisplayNameKey *string
+	if hasSelfRefs && displayNameKey != nil && !initialKeys[*displayNameKey] {
+		deferredDisplayNameKey = displayNameKey
+		displayNameKey = nil
+	}
+
 	in := client.MetaobjectDefinitionCreateInput{
 		Type:           plan.Type.ValueString(),
 		Name:           plan.Name.ValueStringPointer(),
 		Description:    patterns.ConfiguredString(cfg.Description),
-		DisplayNameKey: patterns.ConfiguredString(cfg.DisplayNameKey),
+		DisplayNameKey: displayNameKey,
 		Access:         accessInput(ctx, cfg.Access, &resp.Diagnostics),
 	}
 	if c := capabilitiesInput(ctx, cfg.Capabilities, &resp.Diagnostics); c != nil {
-		in.Capabilities = &client.MetaobjectCapabilityCreateInput{Publishable: c.Publishable, Translatable: c.Translatable, Renderable: c.Renderable}
+		in.Capabilities = &client.MetaobjectCapabilityCreateInput{
+			Publishable:  c.Publishable,
+			Translatable: c.Translatable,
+			Renderable:   c.Renderable,
+			OnlineStore:  c.OnlineStore,
+		}
 	}
-	for _, f := range fields {
+	for _, f := range initialFields {
 		in.FieldDefinitions = append(in.FieldDefinitions, createFieldInput(f))
 	}
 	if resp.Diagnostics.HasError() {
@@ -303,7 +412,49 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	resp.Diagnostics.Append(SetFromAPI(ctx, &plan.Definition, &res.MetaobjectDefinitionCreate.MetaobjectDefinition.MetaobjectDefinitionFields)...)
+
+	finalDef := &res.MetaobjectDefinitionCreate.MetaobjectDefinition.MetaobjectDefinitionFields
+	if hasSelfRefs {
+		resolved := resolveFields(fields, finalDef.Id)
+		ops, _ := diffFields(initialFields, resolved)
+		reset := true
+		updateIn := client.MetaobjectDefinitionUpdateInput{
+			DisplayNameKey:  deferredDisplayNameKey,
+			ResetFieldOrder: &reset,
+		}
+		for _, op := range ops {
+			switch {
+			case op.Create != nil:
+				c := createFieldInput(*op.Create)
+				updateIn.FieldDefinitions = append(updateIn.FieldDefinitions, client.MetaobjectFieldDefinitionOperationInput{Create: &c})
+			case op.Update != nil:
+				f := *op.Update
+				updateIn.FieldDefinitions = append(updateIn.FieldDefinitions, client.MetaobjectFieldDefinitionOperationInput{Update: &client.MetaobjectFieldDefinitionUpdateInput{
+					Key: f.Key, Name: &f.Name, Description: &f.Description, Required: &f.Required, Validations: validationsInput(f.Validations),
+				}})
+			}
+		}
+		updateRes, err := client.UpdateMetaobjectDefinition(ctx, r.client, finalDef.Id, updateIn)
+		if err != nil {
+			// Persist the already-created definition so the next apply updates it rather than failing with "already exists".
+			resp.Diagnostics.Append(SetFromAPI(ctx, &plan.Definition, finalDef)...)
+			resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+			resp.Diagnostics.Append(resp.Identity.Set(ctx, patterns.IDIdentity{ID: plan.ID})...)
+			resp.Diagnostics.AddError("Failed to add self-referential fields to "+what, err.Error())
+			return
+		}
+		userErrs := client.UserErrorDiags("Failed to add self-referential fields to "+what, updateRes.MetaobjectDefinitionUpdate.UserErrors)
+		if userErrs.HasError() {
+			resp.Diagnostics.Append(SetFromAPI(ctx, &plan.Definition, finalDef)...)
+			resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+			resp.Diagnostics.Append(resp.Identity.Set(ctx, patterns.IDIdentity{ID: plan.ID})...)
+			resp.Diagnostics.Append(userErrs...)
+			return
+		}
+		finalDef = &updateRes.MetaobjectDefinitionUpdate.MetaobjectDefinition.MetaobjectDefinitionFields
+	}
+
+	resp.Diagnostics.Append(SetFromAPI(ctx, &plan.Definition, finalDef)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 	resp.Diagnostics.Append(resp.Identity.Set(ctx, patterns.IDIdentity{ID: plan.ID})...)
 }
@@ -379,17 +530,26 @@ func (r *Resource) Update(ctx context.Context, req resource.UpdateRequest, resp 
 		ResetFieldOrder: &reset,
 	}
 	if c := capabilitiesInput(ctx, cfg.Capabilities, &resp.Diagnostics); c != nil {
-		in.Capabilities = &client.MetaobjectCapabilityUpdateInput{Publishable: c.Publishable, Translatable: c.Translatable, Renderable: c.Renderable}
+		in.Capabilities = &client.MetaobjectCapabilityUpdateInput{
+			Publishable:  c.Publishable,
+			Translatable: c.Translatable,
+			Renderable:   c.Renderable,
+			OnlineStore:  c.OnlineStore,
+		}
 	}
+	defID := plan.ID.ValueString()
 	for _, op := range ops {
 		switch {
 		case op.Delete != "":
 			in.FieldDefinitions = append(in.FieldDefinitions, client.MetaobjectFieldDefinitionOperationInput{Delete: &client.MetaobjectFieldDefinitionDeleteInput{Key: op.Delete}})
 		case op.Create != nil:
-			c := createFieldInput(*op.Create)
+			f := *op.Create
+			f.Validations = resolveSelfValidations(f.Validations, defID)
+			c := createFieldInput(f)
 			in.FieldDefinitions = append(in.FieldDefinitions, client.MetaobjectFieldDefinitionOperationInput{Create: &c})
 		case op.Update != nil:
 			f := *op.Update
+			f.Validations = resolveSelfValidations(f.Validations, defID)
 			in.FieldDefinitions = append(in.FieldDefinitions, client.MetaobjectFieldDefinitionOperationInput{Update: &client.MetaobjectFieldDefinitionUpdateInput{
 				Key: f.Key, Name: &f.Name, Description: &f.Description, Required: &f.Required, Validations: validationsInput(f.Validations),
 			}})
@@ -477,8 +637,17 @@ func (r *Resource) ImportState(ctx context.Context, req resource.ImportStateRequ
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("type"), typ)...)
 }
 
-// SetFromAPI copies server values into m.
+// SetFromAPI copies server values into m, normalizing self-referential field validations to "self".
 func SetFromAPI(ctx context.Context, m *Definition, d *client.MetaobjectDefinitionFields) diag.Diagnostics {
+	return setFromAPI(ctx, m, d, true)
+}
+
+// SetFromAPIRaw copies server values into m while preserving raw GIDs in field validations (for the data source).
+func SetFromAPIRaw(ctx context.Context, m *Definition, d *client.MetaobjectDefinitionFields) diag.Diagnostics {
+	return setFromAPI(ctx, m, d, false)
+}
+
+func setFromAPI(ctx context.Context, m *Definition, d *client.MetaobjectDefinitionFields, normalizeSelf bool) diag.Diagnostics {
 	var diags, dd diag.Diagnostics
 	m.ID = types.StringValue(d.Id)
 	m.Type = types.StringValue(d.Type)
@@ -493,9 +662,24 @@ func SetFromAPI(ctx context.Context, m *Definition, d *client.MetaobjectDefiniti
 	})
 	diags.Append(dd...)
 	caps := capabilitiesModel{
-		Publishable:  types.BoolValue(d.Capabilities.Publishable.Enabled),
-		Translatable: types.BoolValue(d.Capabilities.Translatable.Enabled),
-		Renderable:   types.BoolValue(d.Capabilities.Renderable != nil && d.Capabilities.Renderable.Enabled),
+		Publishable:                  types.BoolValue(d.Capabilities.Publishable.Enabled),
+		Translatable:                 types.BoolValue(d.Capabilities.Translatable.Enabled),
+		Renderable:                   types.BoolValue(d.Capabilities.Renderable != nil && d.Capabilities.Renderable.Enabled),
+		RenderableMetaTitleKey:       types.StringNull(),
+		RenderableMetaDescriptionKey: types.StringNull(),
+		OnlineStore:                  types.BoolValue(d.Capabilities.OnlineStore != nil && d.Capabilities.OnlineStore.Enabled),
+		OnlineStoreURLHandle:         types.StringNull(),
+	}
+	if d.Capabilities.Renderable != nil && d.Capabilities.Renderable.Enabled && d.Capabilities.Renderable.Data != nil {
+		if s := deref(d.Capabilities.Renderable.Data.MetaTitleKey); s != "" {
+			caps.RenderableMetaTitleKey = types.StringValue(s)
+		}
+		if s := deref(d.Capabilities.Renderable.Data.MetaDescriptionKey); s != "" {
+			caps.RenderableMetaDescriptionKey = types.StringValue(s)
+		}
+	}
+	if d.Capabilities.OnlineStore != nil && d.Capabilities.OnlineStore.Enabled && d.Capabilities.OnlineStore.Data != nil && d.Capabilities.OnlineStore.Data.UrlHandle != "" {
+		caps.OnlineStoreURLHandle = types.StringValue(d.Capabilities.OnlineStore.Data.UrlHandle)
 	}
 	m.Capabilities, dd = types.ObjectValueFrom(ctx, capabilitiesAttrTypes, caps)
 	diags.Append(dd...)
@@ -518,6 +702,9 @@ func SetFromAPI(ctx context.Context, m *Definition, d *client.MetaobjectDefiniti
 			v := map[string]string{}
 			for _, val := range f.Validations {
 				v[val.Name] = deref(val.Value)
+			}
+			if normalizeSelf {
+				v = normalizeSelfValidations(v, d.Id)
 			}
 			fm.Validations, dd = types.MapValueFrom(ctx, types.StringType, v)
 			diags.Append(dd...)
@@ -550,9 +737,14 @@ func createFieldInput(f field) client.MetaobjectFieldDefinitionCreateInput {
 
 // validationsInput returns a non-nil slice so an update clears removed validations.
 func validationsInput(v map[string]string) []client.MetafieldDefinitionValidationInput {
-	out := []client.MetafieldDefinitionValidationInput{}
-	for name, value := range v {
-		out = append(out, client.MetafieldDefinitionValidationInput{Name: name, Value: value})
+	keys := make([]string, 0, len(v))
+	for name := range v {
+		keys = append(keys, name)
+	}
+	slices.Sort(keys)
+	out := make([]client.MetafieldDefinitionValidationInput, 0, len(keys))
+	for _, name := range keys {
+		out = append(out, client.MetafieldDefinitionValidationInput{Name: name, Value: v[name]})
 	}
 	return out
 }
@@ -583,6 +775,7 @@ type capabilityInputs struct {
 	Publishable  *client.MetaobjectCapabilityPublishableInput
 	Translatable *client.MetaobjectCapabilityTranslatableInput
 	Renderable   *client.MetaobjectCapabilityRenderableInput
+	OnlineStore  *client.MetaobjectCapabilityOnlineStoreInput
 }
 
 func capabilitiesInput(ctx context.Context, o types.Object, diags *diag.Diagnostics) *capabilityInputs {
@@ -599,7 +792,29 @@ func capabilitiesInput(ctx context.Context, o types.Object, diags *diag.Diagnost
 		in.Translatable = &client.MetaobjectCapabilityTranslatableInput{Enabled: *b}
 	}
 	if b := patterns.ConfiguredBool(c.Renderable); b != nil {
-		in.Renderable = &client.MetaobjectCapabilityRenderableInput{Enabled: *b}
+		r := &client.MetaobjectCapabilityRenderableInput{Enabled: *b}
+		if *b {
+			titleKey := patterns.ConfiguredString(c.RenderableMetaTitleKey)
+			descKey := patterns.ConfiguredString(c.RenderableMetaDescriptionKey)
+			if titleKey != nil || descKey != nil {
+				r.Data = &client.MetaobjectCapabilityDefinitionDataRenderableInput{
+					MetaTitleKey:       titleKey,
+					MetaDescriptionKey: descKey,
+				}
+			}
+		}
+		in.Renderable = r
+	}
+	if b := patterns.ConfiguredBool(c.OnlineStore); b != nil {
+		os := &client.MetaobjectCapabilityOnlineStoreInput{Enabled: *b}
+		if *b {
+			if handle := patterns.ConfiguredString(c.OnlineStoreURLHandle); handle != nil {
+				os.Data = &client.MetaobjectCapabilityDefinitionDataOnlineStoreInput{
+					UrlHandle: *handle,
+				}
+			}
+		}
+		in.OnlineStore = os
 	}
 	return in
 }

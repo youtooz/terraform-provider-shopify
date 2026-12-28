@@ -55,8 +55,12 @@ Read-Only:
 
 Read-Only:
 
+- `online_store` (Boolean) Entries have dedicated Online Store web pages.
+- `online_store_url_handle` (String) URL handle for Online Store web pages. Null when disabled.
 - `publishable` (Boolean) Entries have a draft/active status.
 - `renderable` (Boolean) Entries can be rendered as web pages (SEO data).
+- `renderable_meta_description_key` (String) Field key used as the SEO page description alias. Null when unset.
+- `renderable_meta_title_key` (String) Field key used as the SEO page title alias. Null when unset.
 - `translatable` (Boolean) Entries can be translated.
 
 

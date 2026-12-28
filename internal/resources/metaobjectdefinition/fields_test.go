@@ -65,3 +65,42 @@ func TestDuplicateKeys(t *testing.T) {
 		t.Errorf("got %v, want [a]", d)
 	}
 }
+
+func TestSelfRefHelpers(t *testing.T) {
+	const gid = "gid://shopify/MetaobjectDefinition/42"
+	const other = "gid://shopify/MetaobjectDefinition/99"
+
+	single := field{Key: "related", Type: "list.metaobject_reference", Name: "Related", Validations: map[string]string{"metaobject_definition_id": "self"}}
+	mixed := field{Key: "refs", Type: "list.mixed_reference", Name: "Refs", Validations: map[string]string{"metaobject_definition_ids": `["self","` + other + `"]`}}
+	plain := field{Key: "title", Type: "single_line_text_field", Name: "Title"}
+
+	if !hasSelfRef(single) {
+		t.Fatalf("expected single self-ref to be detected")
+	}
+	if !hasSelfRef(mixed) {
+		t.Fatalf("expected mixed self-ref to be detected")
+	}
+	if hasSelfRef(plain) {
+		t.Fatalf("expected plain field not to be self-ref")
+	}
+
+	resolvedSingle := resolveSelfValidations(single.Validations, gid)
+	if resolvedSingle["metaobject_definition_id"] != gid {
+		t.Fatalf("resolve single = %q, want %q", resolvedSingle["metaobject_definition_id"], gid)
+	}
+	if single.Validations["metaobject_definition_id"] != "self" {
+		t.Fatalf("resolve mutated input map")
+	}
+	if got := normalizeSelfValidations(resolvedSingle, gid)["metaobject_definition_id"]; got != "self" {
+		t.Fatalf("normalize single = %q, want self", got)
+	}
+
+	resolvedMixed := resolveSelfValidations(mixed.Validations, gid)
+	wantMixed := `["` + gid + `","` + other + `"]`
+	if resolvedMixed["metaobject_definition_ids"] != wantMixed {
+		t.Fatalf("resolve mixed = %q, want %q", resolvedMixed["metaobject_definition_ids"], wantMixed)
+	}
+	if got := normalizeSelfValidations(resolvedMixed, gid)["metaobject_definition_ids"]; got != `["self","`+other+`"]` {
+		t.Fatalf("normalize mixed = %q", got)
+	}
+}

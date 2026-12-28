@@ -1,5 +1,12 @@
 package metaobjectdefinition
 
+import (
+	"encoding/json"
+	"maps"
+)
+
+const selfRefToken = "self"
+
 // field is a field definition as configured; the whole list is managed by Terraform.
 type field struct {
 	Key         string
@@ -58,4 +65,68 @@ func duplicateKeys(fields []field) []string {
 		}
 	}
 	return dups
+}
+
+// hasSelfRef reports whether any validation on f uses the "self" placeholder to reference this definition's own GID.
+func hasSelfRef(f field) bool {
+	if f.Validations["metaobject_definition_id"] == selfRefToken {
+		return true
+	}
+	if raw, ok := f.Validations["metaobject_definition_ids"]; ok {
+		var ids []string
+		if json.Unmarshal([]byte(raw), &ids) == nil {
+			for _, id := range ids {
+				if id == selfRefToken {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// replaceValidationID swaps from -> to in metaobject_definition_id and JSON-encoded metaobject_definition_ids.
+func replaceValidationID(v map[string]string, from, to string) map[string]string {
+	if len(v) == 0 || from == "" || to == "" || from == to {
+		return v
+	}
+	out := maps.Clone(v)
+	if out["metaobject_definition_id"] == from {
+		out["metaobject_definition_id"] = to
+	}
+	if raw, ok := out["metaobject_definition_ids"]; ok {
+		var ids []string
+		if json.Unmarshal([]byte(raw), &ids) == nil {
+			changed := false
+			for i, id := range ids {
+				if id == from {
+					ids[i] = to
+					changed = true
+				}
+			}
+			if changed {
+				if encoded, err := json.Marshal(ids); err == nil {
+					out["metaobject_definition_ids"] = string(encoded)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func resolveSelfValidations(v map[string]string, defID string) map[string]string {
+	return replaceValidationID(v, selfRefToken, defID)
+}
+
+func normalizeSelfValidations(v map[string]string, defID string) map[string]string {
+	return replaceValidationID(v, defID, selfRefToken)
+}
+
+func resolveFields(fields []field, defID string) []field {
+	out := make([]field, len(fields))
+	for i, f := range fields {
+		f.Validations = resolveSelfValidations(f.Validations, defID)
+		out[i] = f
+	}
+	return out
 }

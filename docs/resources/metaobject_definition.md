@@ -81,8 +81,12 @@ Optional:
 
 Optional:
 
+- `online_store` (Boolean) Entries have dedicated Online Store web pages at `/pages/<url_handle>/<entry_handle>`.
+- `online_store_url_handle` (String) URL handle for Online Store web pages when `online_store = true`.
 - `publishable` (Boolean) Entries have a draft/active status.
 - `renderable` (Boolean) Entries can be rendered as web pages (SEO data).
+- `renderable_meta_description_key` (String) Field key used as the SEO page description alias when `renderable = true`.
+- `renderable_meta_title_key` (String) Field key used as the SEO page title alias when `renderable = true`.
 - `translatable` (Boolean) Entries can be translated.
 
 
@@ -99,7 +103,7 @@ Optional:
 
 - `description` (String) Description.
 - `required` (Boolean) Whether entries must set this field. Defaults to `false`.
-- `validations` (Map of String) Validation name to value, as for metafield definitions.
+- `validations` (Map of String) Validation name to value, as for metafield definitions. Use `"self"` in `metaobject_definition_id` (or inside JSON `metaobject_definition_ids`) for self-referential fields.
 
 ## Import
 

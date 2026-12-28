@@ -60,9 +60,13 @@ func (d *DataSource) Schema(ctx context.Context, req datasource.SchemaRequest, r
 				MarkdownDescription: "Capabilities of entries of this type.",
 				Computed:            true,
 				Attributes: map[string]schema.Attribute{
-					"publishable":  computedBool("Entries have a draft/active status."),
-					"translatable": computedBool("Entries can be translated."),
-					"renderable":   computedBool("Entries can be rendered as web pages (SEO data)."),
+					"publishable":                     computedBool("Entries have a draft/active status."),
+					"translatable":                    computedBool("Entries can be translated."),
+					"renderable":                      computedBool("Entries can be rendered as web pages (SEO data)."),
+					"renderable_meta_title_key":       computedString("Field key used as the SEO page title alias. Null when unset."),
+					"renderable_meta_description_key": computedString("Field key used as the SEO page description alias. Null when unset."),
+					"online_store":                    computedBool("Entries have dedicated Online Store web pages."),
+					"online_store_url_handle":         computedString("URL handle for Online Store web pages. Null when disabled."),
 				},
 			},
 			// An attribute, not a block: data sources can't compute blocks. Use `dynamic "field"` to feed a resource.
@@ -127,7 +131,7 @@ func (d *DataSource) Read(ctx context.Context, req datasource.ReadRequest, resp 
 	}
 
 	var def resource.Definition
-	resp.Diagnostics.Append(resource.SetFromAPI(ctx, &def, &res.MetaobjectDefinitionByType.MetaobjectDefinitionFields)...)
+	resp.Diagnostics.Append(resource.SetFromAPIRaw(ctx, &def, &res.MetaobjectDefinitionByType.MetaobjectDefinitionFields)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &def)...)
 }
 

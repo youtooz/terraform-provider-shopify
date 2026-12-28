@@ -25,6 +25,8 @@ var mirrored = []string{
 	"id", "type", "name", "description", "display_name_key",
 	"access.admin", "access.storefront", "access.customer_account",
 	"capabilities.publishable", "capabilities.translatable", "capabilities.renderable",
+	"capabilities.renderable_meta_title_key", "capabilities.renderable_meta_description_key",
+	"capabilities.online_store", "capabilities.online_store_url_handle",
 	"field.#",
 	"field.0.key", "field.0.type", "field.0.name", "field.0.description", "field.0.required", "field.0.validations.%",
 	"field.1.key", "field.1.type", "field.1.name", "field.1.description", "field.1.required", "field.1.validations.%", "field.1.validations.max",

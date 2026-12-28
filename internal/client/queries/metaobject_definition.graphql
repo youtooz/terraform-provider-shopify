@@ -21,6 +21,16 @@ fragment MetaobjectDefinitionFields on MetaobjectDefinition {
     }
     renderable {
       enabled
+      data {
+        metaTitleKey
+        metaDescriptionKey
+      }
+    }
+    onlineStore {
+      enabled
+      data {
+        urlHandle
+      }
     }
   }
   fieldDefinitions {
@@ -73,6 +83,11 @@ query GetMetaobjectDefinitionByType(
 # @genqlient(for: "MetaobjectCapabilityCreateInput.translatable", omitempty: true)
 # @genqlient(for: "MetaobjectCapabilityCreateInput.renderable", omitempty: true)
 # @genqlient(for: "MetaobjectCapabilityCreateInput.onlineStore", omitempty: true)
+# @genqlient(for: "MetaobjectCapabilityRenderableInput.data", omitempty: true)
+# @genqlient(for: "MetaobjectCapabilityDefinitionDataRenderableInput.metaTitleKey", omitempty: true)
+# @genqlient(for: "MetaobjectCapabilityDefinitionDataRenderableInput.metaDescriptionKey", omitempty: true)
+# @genqlient(for: "MetaobjectCapabilityOnlineStoreInput.data", omitempty: true)
+# @genqlient(for: "MetaobjectCapabilityDefinitionDataOnlineStoreInput.createRedirects", omitempty: true)
 mutation CreateMetaobjectDefinition(
   $definition: MetaobjectDefinitionCreateInput!
 ) {

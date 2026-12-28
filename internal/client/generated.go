@@ -27551,7 +27551,7 @@ type MetaobjectCapabilityDefinitionDataOnlineStoreInput struct {
 	// The URL handle for accessing pages of this metaobject type in the Online Store.
 	UrlHandle string `json:"urlHandle"`
 	// Whether to redirect published metaobjects automatically when the URL handle changes.
-	CreateRedirects *bool `json:"createRedirects"`
+	CreateRedirects *bool `json:"createRedirects,omitempty"`
 }
 
 // GetUrlHandle returns MetaobjectCapabilityDefinitionDataOnlineStoreInput.UrlHandle, and is useful for accessing the field via an interface.
@@ -27567,9 +27567,9 @@ func (v *MetaobjectCapabilityDefinitionDataOnlineStoreInput) GetCreateRedirects(
 // The input fields of the renderable capability for SEO aliases.
 type MetaobjectCapabilityDefinitionDataRenderableInput struct {
 	// The metaobject field used as an alias for the SEO page title.
-	MetaTitleKey *string `json:"metaTitleKey"`
+	MetaTitleKey *string `json:"metaTitleKey,omitempty"`
 	// The metaobject field used as an alias for the SEO page description.
-	MetaDescriptionKey *string `json:"metaDescriptionKey"`
+	MetaDescriptionKey *string `json:"metaDescriptionKey,omitempty"`
 }
 
 // GetMetaTitleKey returns MetaobjectCapabilityDefinitionDataRenderableInput.MetaTitleKey, and is useful for accessing the field via an interface.
@@ -27587,7 +27587,7 @@ type MetaobjectCapabilityOnlineStoreInput struct {
 	// Indicates whether the capability should be enabled or disabled.
 	Enabled bool `json:"enabled"`
 	// The data associated with the Online Store capability.
-	Data *MetaobjectCapabilityDefinitionDataOnlineStoreInput `json:"data"`
+	Data *MetaobjectCapabilityDefinitionDataOnlineStoreInput `json:"data,omitempty"`
 }
 
 // GetEnabled returns MetaobjectCapabilityOnlineStoreInput.Enabled, and is useful for accessing the field via an interface.
@@ -27612,7 +27612,7 @@ type MetaobjectCapabilityRenderableInput struct {
 	// Indicates whether the capability should be enabled or disabled.
 	Enabled bool `json:"enabled"`
 	// The data associated with the renderable capability.
-	Data *MetaobjectCapabilityDefinitionDataRenderableInput `json:"data"`
+	Data *MetaobjectCapabilityDefinitionDataRenderableInput `json:"data,omitempty"`
 }
 
 // GetEnabled returns MetaobjectCapabilityRenderableInput.Enabled, and is useful for accessing the field via an interface.
@@ -27856,6 +27856,8 @@ type MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilities struct {
 	Translatable MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesTranslatable `json:"translatable"`
 	// Indicate whether a metaobject definition is renderable and exposes SEO data.
 	Renderable *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesRenderable `json:"renderable"`
+	// Indicates whether a metaobject definition can be displayed as a page on the Online Store.
+	OnlineStore *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesOnlineStore `json:"onlineStore"`
 }
 
 // GetPublishable returns MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilities.Publishable, and is useful for accessing the field via an interface.
@@ -27871,6 +27873,46 @@ func (v *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilities) GetTransl
 // GetRenderable returns MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilities.Renderable, and is useful for accessing the field via an interface.
 func (v *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilities) GetRenderable() *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesRenderable {
 	return v.Renderable
+}
+
+// GetOnlineStore returns MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilities.OnlineStore, and is useful for accessing the field via an interface.
+func (v *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilities) GetOnlineStore() *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesOnlineStore {
+	return v.OnlineStore
+}
+
+// MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesOnlineStore includes the requested fields of the GraphQL type MetaobjectCapabilitiesOnlineStore.
+// The GraphQL type's documentation follows.
+//
+// The Online Store capability of a metaobject definition.
+type MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesOnlineStore struct {
+	// Indicates if the capability is enabled.
+	Enabled bool `json:"enabled"`
+	// The data associated with the Online Store capability.
+	Data *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesOnlineStoreDataMetaobjectCapabilityDefinitionDataOnlineStore `json:"data"`
+}
+
+// GetEnabled returns MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesOnlineStore.Enabled, and is useful for accessing the field via an interface.
+func (v *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesOnlineStore) GetEnabled() bool {
+	return v.Enabled
+}
+
+// GetData returns MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesOnlineStore.Data, and is useful for accessing the field via an interface.
+func (v *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesOnlineStore) GetData() *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesOnlineStoreDataMetaobjectCapabilityDefinitionDataOnlineStore {
+	return v.Data
+}
+
+// MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesOnlineStoreDataMetaobjectCapabilityDefinitionDataOnlineStore includes the requested fields of the GraphQL type MetaobjectCapabilityDefinitionDataOnlineStore.
+// The GraphQL type's documentation follows.
+//
+// The Online Store capability data for the metaobject definition.
+type MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesOnlineStoreDataMetaobjectCapabilityDefinitionDataOnlineStore struct {
+	// The URL handle for accessing pages of this metaobject type in the Online Store.
+	UrlHandle string `json:"urlHandle"`
+}
+
+// GetUrlHandle returns MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesOnlineStoreDataMetaobjectCapabilityDefinitionDataOnlineStore.UrlHandle, and is useful for accessing the field via an interface.
+func (v *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesOnlineStoreDataMetaobjectCapabilityDefinitionDataOnlineStore) GetUrlHandle() string {
+	return v.UrlHandle
 }
 
 // MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesPublishable includes the requested fields of the GraphQL type MetaobjectCapabilitiesPublishable.
@@ -27894,11 +27936,39 @@ func (v *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesPublishable
 type MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesRenderable struct {
 	// Indicates if the capability is enabled.
 	Enabled bool `json:"enabled"`
+	// The data associated with the renderable capability.
+	Data *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesRenderableDataMetaobjectCapabilityDefinitionDataRenderable `json:"data"`
 }
 
 // GetEnabled returns MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesRenderable.Enabled, and is useful for accessing the field via an interface.
 func (v *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesRenderable) GetEnabled() bool {
 	return v.Enabled
+}
+
+// GetData returns MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesRenderable.Data, and is useful for accessing the field via an interface.
+func (v *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesRenderable) GetData() *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesRenderableDataMetaobjectCapabilityDefinitionDataRenderable {
+	return v.Data
+}
+
+// MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesRenderableDataMetaobjectCapabilityDefinitionDataRenderable includes the requested fields of the GraphQL type MetaobjectCapabilityDefinitionDataRenderable.
+// The GraphQL type's documentation follows.
+//
+// The renderable capability data for the metaobject definition.
+type MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesRenderableDataMetaobjectCapabilityDefinitionDataRenderable struct {
+	// The metaobject field used as an alias for the SEO page title.
+	MetaTitleKey *string `json:"metaTitleKey"`
+	// The metaobject field used as an alias for the SEO page description.
+	MetaDescriptionKey *string `json:"metaDescriptionKey"`
+}
+
+// GetMetaTitleKey returns MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesRenderableDataMetaobjectCapabilityDefinitionDataRenderable.MetaTitleKey, and is useful for accessing the field via an interface.
+func (v *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesRenderableDataMetaobjectCapabilityDefinitionDataRenderable) GetMetaTitleKey() *string {
+	return v.MetaTitleKey
+}
+
+// GetMetaDescriptionKey returns MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesRenderableDataMetaobjectCapabilityDefinitionDataRenderable.MetaDescriptionKey, and is useful for accessing the field via an interface.
+func (v *MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesRenderableDataMetaobjectCapabilityDefinitionDataRenderable) GetMetaDescriptionKey() *string {
+	return v.MetaDescriptionKey
 }
 
 // MetaobjectDefinitionFieldsCapabilitiesMetaobjectCapabilitiesTranslatable includes the requested fields of the GraphQL type MetaobjectCapabilitiesTranslatable.
@@ -38407,6 +38477,16 @@ fragment MetaobjectDefinitionFields on MetaobjectDefinition {
 		}
 		renderable {
 			enabled
+			data {
+				metaTitleKey
+				metaDescriptionKey
+			}
+		}
+		onlineStore {
+			enabled
+			data {
+				urlHandle
+			}
 		}
 	}
 	fieldDefinitions {
@@ -39592,6 +39672,16 @@ fragment MetaobjectDefinitionFields on MetaobjectDefinition {
 		}
 		renderable {
 			enabled
+			data {
+				metaTitleKey
+				metaDescriptionKey
+			}
+		}
+		onlineStore {
+			enabled
+			data {
+				urlHandle
+			}
 		}
 	}
 	fieldDefinitions {
@@ -43077,6 +43167,16 @@ fragment MetaobjectDefinitionFields on MetaobjectDefinition {
 		}
 		renderable {
 			enabled
+			data {
+				metaTitleKey
+				metaDescriptionKey
+			}
+		}
+		onlineStore {
+			enabled
+			data {
+				urlHandle
+			}
 		}
 	}
 	fieldDefinitions {
@@ -43150,6 +43250,16 @@ fragment MetaobjectDefinitionFields on MetaobjectDefinition {
 		}
 		renderable {
 			enabled
+			data {
+				metaTitleKey
+				metaDescriptionKey
+			}
+		}
+		onlineStore {
+			enabled
+			data {
+				urlHandle
+			}
 		}
 	}
 	fieldDefinitions {
@@ -46483,6 +46593,16 @@ fragment MetaobjectDefinitionFields on MetaobjectDefinition {
 		}
 		renderable {
 			enabled
+			data {
+				metaTitleKey
+				metaDescriptionKey
+			}
+		}
+		onlineStore {
+			enabled
+			data {
+				urlHandle
+			}
 		}
 	}
 	fieldDefinitions {
@@ -49669,6 +49789,16 @@ fragment MetaobjectDefinitionFields on MetaobjectDefinition {
 		}
 		renderable {
 			enabled
+			data {
+				metaTitleKey
+				metaDescriptionKey
+			}
+		}
+		onlineStore {
+			enabled
+			data {
+				urlHandle
+			}
 		}
 	}
 	fieldDefinitions {
