@@ -130,3 +130,37 @@ func resolveFields(fields []field, defID string) []field {
 	}
 	return out
 }
+
+// validationsEquivalent reports whether a configured validation value (which may use "self" or non-compact JSON)
+// resolves to the same semantic value as the API's returned value (after normalizing defID -> "self").
+func validationsEquivalent(key, configured, apiVal, defID string) bool {
+	if configured == apiVal {
+		return true
+	}
+	switch key {
+	case "metaobject_definition_id":
+		return resolveSelfValidations(map[string]string{key: configured}, defID)[key] ==
+			resolveSelfValidations(map[string]string{key: apiVal}, defID)[key]
+	case "metaobject_definition_ids":
+		var a, b []string
+		if json.Unmarshal([]byte(configured), &a) != nil || json.Unmarshal([]byte(apiVal), &b) != nil || len(a) != len(b) {
+			return false
+		}
+		for i := range a {
+			av := a[i]
+			if av == selfRefToken {
+				av = defID
+			}
+			bv := b[i]
+			if bv == selfRefToken {
+				bv = defID
+			}
+			if av != bv {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}

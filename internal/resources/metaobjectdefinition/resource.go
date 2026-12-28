@@ -302,7 +302,7 @@ func (r *Resource) ValidateConfig(ctx context.Context, req resource.ValidateConf
 			}
 		}
 	}
-	fields, ok := toFields(ctx, cfg.Fields, &resp.Diagnostics)
+	fields, ok := toFieldsPartial(ctx, cfg.Fields, &resp.Diagnostics)
 	if !ok {
 		return
 	}
@@ -332,14 +332,69 @@ func (r *Resource) ModifyPlan(ctx context.Context, req resource.ModifyPlanReques
 	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
 		return
 	}
-	var state, plan model
+	var state, plan, cfg model
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
-	if resp.Diagnostics.HasError() || !state.Type.Equal(plan.Type) {
+	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
+	if resp.Diagnostics.HasError() {
 		return
 	}
-	oldFields, ok1 := toFields(ctx, state.Fields, &resp.Diagnostics)
-	newFields, ok2 := toFields(ctx, plan.Fields, &resp.Diagnostics)
+
+	// Reconcile dependent capability attributes when capabilities.renderable or capabilities.online_store transitions.
+	if !plan.Capabilities.IsNull() && !plan.Capabilities.IsUnknown() {
+		var planCaps, stateCaps, cfgCaps capabilitiesModel
+		resp.Diagnostics.Append(plan.Capabilities.As(ctx, &planCaps, basetypes.ObjectAsOptions{})...)
+		if !state.Capabilities.IsNull() && !state.Capabilities.IsUnknown() {
+			resp.Diagnostics.Append(state.Capabilities.As(ctx, &stateCaps, basetypes.ObjectAsOptions{})...)
+		}
+		if !cfg.Capabilities.IsNull() && !cfg.Capabilities.IsUnknown() {
+			resp.Diagnostics.Append(cfg.Capabilities.As(ctx, &cfgCaps, basetypes.ObjectAsOptions{})...)
+		}
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		changed := false
+		if !planCaps.Renderable.IsNull() && !planCaps.Renderable.IsUnknown() && !planCaps.Renderable.ValueBool() {
+			if !planCaps.RenderableMetaTitleKey.IsNull() {
+				planCaps.RenderableMetaTitleKey = types.StringNull()
+				changed = true
+			}
+			if !planCaps.RenderableMetaDescriptionKey.IsNull() {
+				planCaps.RenderableMetaDescriptionKey = types.StringNull()
+				changed = true
+			}
+		}
+		if !planCaps.OnlineStore.IsNull() && !planCaps.OnlineStore.IsUnknown() {
+			if !planCaps.OnlineStore.ValueBool() {
+				if !planCaps.OnlineStoreURLHandle.IsNull() {
+					planCaps.OnlineStoreURLHandle = types.StringNull()
+					changed = true
+				}
+			} else if (stateCaps.OnlineStore.IsNull() || !stateCaps.OnlineStore.ValueBool()) && cfgCaps.OnlineStoreURLHandle.IsNull() {
+				// Enabling online_store without an explicit url_handle lets Shopify assign a default handle.
+				planCaps.OnlineStoreURLHandle = types.StringUnknown()
+				changed = true
+			}
+		}
+		if changed {
+			newCaps, dd := types.ObjectValueFrom(ctx, capabilitiesAttrTypes, planCaps)
+			resp.Diagnostics.Append(dd...)
+			if resp.Diagnostics.HasError() {
+				return
+			}
+			plan.Capabilities = newCaps
+			resp.Diagnostics.Append(resp.Plan.Set(ctx, &plan)...)
+			if resp.Diagnostics.HasError() {
+				return
+			}
+		}
+	}
+
+	if !state.Type.Equal(plan.Type) {
+		return
+	}
+	oldFields, ok1 := toFieldsPartial(ctx, state.Fields, &resp.Diagnostics)
+	newFields, ok2 := toFieldsPartial(ctx, plan.Fields, &resp.Diagnostics)
 	if !ok1 || !ok2 {
 		return
 	}
@@ -412,6 +467,10 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	if res.MetaobjectDefinitionCreate.MetaobjectDefinition == nil {
+		resp.Diagnostics.AddError("Failed to create "+what, "Shopify returned no metaobject definition and no user errors.")
+		return
+	}
 
 	finalDef := &res.MetaobjectDefinitionCreate.MetaobjectDefinition.MetaobjectDefinitionFields
 	if hasSelfRefs {
@@ -434,27 +493,46 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 				}})
 			}
 		}
-		updateRes, err := client.UpdateMetaobjectDefinition(ctx, r.client, finalDef.Id, updateIn)
-		if err != nil {
-			// Persist the already-created definition so the next apply updates it rather than failing with "already exists".
+		rollbackOrSavePartial := func() {
+			// Clean up the brand-new empty definition so Terraform does not taint it and block retries behind allow_data_deletion = false.
+			delRes, delErr := client.DeleteMetaobjectDefinition(ctx, r.client, finalDef.Id)
+			if delErr == nil && len(delRes.MetaobjectDefinitionDelete.UserErrors) == 0 {
+				return
+			}
+			// Cleanup failed: persist partial state so Terraform tracks the created GID rather than orphaning it.
 			resp.Diagnostics.Append(SetFromAPI(ctx, &plan.Definition, finalDef)...)
 			resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 			resp.Diagnostics.Append(resp.Identity.Set(ctx, patterns.IDIdentity{ID: plan.ID})...)
+			if delErr != nil {
+				resp.Diagnostics.AddError("Failed to roll back partially created "+what, delErr.Error())
+			} else {
+				resp.Diagnostics.Append(client.UserErrorDiags("Failed to roll back partially created "+what, delRes.MetaobjectDefinitionDelete.UserErrors)...)
+			}
+		}
+
+		updateRes, err := client.UpdateMetaobjectDefinition(ctx, r.client, finalDef.Id, updateIn)
+		if err != nil {
 			resp.Diagnostics.AddError("Failed to add self-referential fields to "+what, err.Error())
+			rollbackOrSavePartial()
 			return
 		}
 		userErrs := client.UserErrorDiags("Failed to add self-referential fields to "+what, updateRes.MetaobjectDefinitionUpdate.UserErrors)
 		if userErrs.HasError() {
-			resp.Diagnostics.Append(SetFromAPI(ctx, &plan.Definition, finalDef)...)
-			resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
-			resp.Diagnostics.Append(resp.Identity.Set(ctx, patterns.IDIdentity{ID: plan.ID})...)
 			resp.Diagnostics.Append(userErrs...)
+			rollbackOrSavePartial()
+			return
+		}
+		if updateRes.MetaobjectDefinitionUpdate.MetaobjectDefinition == nil {
+			resp.Diagnostics.AddError("Failed to add self-referential fields to "+what, "Shopify returned no metaobject definition and no user errors.")
+			rollbackOrSavePartial()
 			return
 		}
 		finalDef = &updateRes.MetaobjectDefinitionUpdate.MetaobjectDefinition.MetaobjectDefinitionFields
 	}
 
+	plannedFields := plan.Fields
 	resp.Diagnostics.Append(SetFromAPI(ctx, &plan.Definition, finalDef)...)
+	resp.Diagnostics.Append(preserveConfiguredValidations(ctx, plan.Fields, plannedFields, finalDef.Id)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 	resp.Diagnostics.Append(resp.Identity.Set(ctx, patterns.IDIdentity{ID: plan.ID})...)
 }
@@ -494,7 +572,9 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 	if state.AllowDataDeletion.IsNull() {
 		state.AllowDataDeletion = types.BoolValue(false)
 	}
+	priorFields := state.Fields
 	resp.Diagnostics.Append(SetFromAPI(ctx, &state.Definition, def)...)
+	resp.Diagnostics.Append(preserveConfiguredValidations(ctx, state.Fields, priorFields, def.Id)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 	resp.Diagnostics.Append(resp.Identity.Set(ctx, patterns.IDIdentity{ID: state.ID})...)
 }
@@ -590,7 +670,14 @@ func (r *Resource) Update(ctx context.Context, req resource.UpdateRequest, resp 
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	resp.Diagnostics.Append(SetFromAPI(ctx, &plan.Definition, &res.MetaobjectDefinitionUpdate.MetaobjectDefinition.MetaobjectDefinitionFields)...)
+	if res.MetaobjectDefinitionUpdate.MetaobjectDefinition == nil {
+		resp.Diagnostics.AddError("Failed to update "+what, "Shopify returned no metaobject definition and no user errors.")
+		return
+	}
+	plannedFields := plan.Fields
+	updatedDef := &res.MetaobjectDefinitionUpdate.MetaobjectDefinition.MetaobjectDefinitionFields
+	resp.Diagnostics.Append(SetFromAPI(ctx, &plan.Definition, updatedDef)...)
+	resp.Diagnostics.Append(preserveConfiguredValidations(ctx, plan.Fields, plannedFields, updatedDef.Id)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 	resp.Diagnostics.Append(resp.Identity.Set(ctx, patterns.IDIdentity{ID: plan.ID})...)
 }
@@ -714,15 +801,28 @@ func setFromAPI(ctx context.Context, m *Definition, d *client.MetaobjectDefiniti
 	return diags
 }
 
-// toFields converts field blocks; ok is false while any value is still unknown.
+// toFields converts field blocks; ok is false while any value (including a validation map element) is still unknown.
 func toFields(ctx context.Context, in []FieldModel, diags *diag.Diagnostics) ([]field, bool) {
+	return convertFields(ctx, in, diags, true)
+}
+
+// toFieldsPartial extracts field keys/types and all known validation entries even when some validation map elements
+// are unknown (e.g. cross-resource `.id` references), so ValidateConfig and ModifyPlan checks still run.
+func toFieldsPartial(ctx context.Context, in []FieldModel, diags *diag.Diagnostics) ([]field, bool) {
+	return convertFields(ctx, in, diags, false)
+}
+
+func convertFields(ctx context.Context, in []FieldModel, diags *diag.Diagnostics, requireKnownValidations bool) ([]field, bool) {
 	out := make([]field, len(in))
 	for i, f := range in {
-		if f.Key.IsUnknown() || f.Type.IsUnknown() || f.Name.IsUnknown() || f.Description.IsUnknown() || f.Required.IsUnknown() || f.Validations.IsUnknown() {
+		if f.Key.IsUnknown() || f.Type.IsUnknown() {
+			return nil, false
+		}
+		if requireKnownValidations && (f.Name.IsUnknown() || f.Description.IsUnknown() || f.Required.IsUnknown() || f.Validations.IsUnknown()) {
 			return nil, false
 		}
 		out[i] = field{Key: f.Key.ValueString(), Type: f.Type.ValueString(), Name: f.Name.ValueString(), Description: f.Description.ValueString(), Required: f.Required.ValueBool()}
-		if !f.Validations.IsNull() {
+		if !f.Validations.IsNull() && !f.Validations.IsUnknown() {
 			var raw map[string]types.String
 			diags.Append(f.Validations.ElementsAs(ctx, &raw, false)...)
 			if diags.HasError() {
@@ -731,7 +831,10 @@ func toFields(ctx context.Context, in []FieldModel, diags *diag.Diagnostics) ([]
 			vals := make(map[string]string, len(raw))
 			for k, v := range raw {
 				if v.IsUnknown() {
-					return nil, false
+					if requireKnownValidations {
+						return nil, false
+					}
+					continue
 				}
 				if !v.IsNull() {
 					vals[k] = v.ValueString()
@@ -741,6 +844,46 @@ func toFields(ctx context.Context, in []FieldModel, diags *diag.Diagnostics) ([]
 		}
 	}
 	return out, !diags.HasError()
+}
+
+// preserveConfiguredValidations keeps the user's configured validation representation (e.g. a literal self GID
+// or non-compact JSON array) when it is semantically identical to Shopify's returned value.
+func preserveConfiguredValidations(ctx context.Context, target, preferred []FieldModel, defID string) diag.Diagnostics {
+	var diags diag.Diagnostics
+	if len(preferred) == 0 || defID == "" {
+		return diags
+	}
+	prefByKey := make(map[string]FieldModel, len(preferred))
+	for _, f := range preferred {
+		if !f.Key.IsNull() && !f.Key.IsUnknown() {
+			prefByKey[f.Key.ValueString()] = f
+		}
+	}
+	for i := range target {
+		pf, ok := prefByKey[target[i].Key.ValueString()]
+		if !ok || target[i].Validations.IsNull() || target[i].Validations.IsUnknown() || pf.Validations.IsNull() || pf.Validations.IsUnknown() {
+			continue
+		}
+		var gotVals, prefVals map[string]string
+		diags.Append(target[i].Validations.ElementsAs(ctx, &gotVals, false)...)
+		diags.Append(pf.Validations.ElementsAs(ctx, &prefVals, false)...)
+		if diags.HasError() {
+			return diags
+		}
+		changed := false
+		for k, gotV := range gotVals {
+			if prefV, exists := prefVals[k]; exists && prefV != gotV && validationsEquivalent(k, prefV, gotV, defID) {
+				gotVals[k] = prefV
+				changed = true
+			}
+		}
+		if changed {
+			var dd diag.Diagnostics
+			target[i].Validations, dd = types.MapValueFrom(ctx, types.StringType, gotVals)
+			diags.Append(dd...)
+		}
+	}
+	return diags
 }
 
 func createFieldInput(f field) client.MetaobjectFieldDefinitionCreateInput {
