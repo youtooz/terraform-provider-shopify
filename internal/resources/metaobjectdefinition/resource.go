@@ -723,7 +723,21 @@ func toFields(ctx context.Context, in []FieldModel, diags *diag.Diagnostics) ([]
 		}
 		out[i] = field{Key: f.Key.ValueString(), Type: f.Type.ValueString(), Name: f.Name.ValueString(), Description: f.Description.ValueString(), Required: f.Required.ValueBool()}
 		if !f.Validations.IsNull() {
-			diags.Append(f.Validations.ElementsAs(ctx, &out[i].Validations, false)...)
+			var raw map[string]types.String
+			diags.Append(f.Validations.ElementsAs(ctx, &raw, false)...)
+			if diags.HasError() {
+				return nil, false
+			}
+			vals := make(map[string]string, len(raw))
+			for k, v := range raw {
+				if v.IsUnknown() {
+					return nil, false
+				}
+				if !v.IsNull() {
+					vals[k] = v.ValueString()
+				}
+			}
+			out[i].Validations = vals
 		}
 	}
 	return out, !diags.HasError()

@@ -88,6 +88,47 @@ provider "shopify" {
 	}
 }
 
+func TestMetaobjectDefinition_ValidateCrossResourceRefUnknownElement(t *testing.T) {
+	// Cross-resource references leave validations.<key> unknown while the map itself is known.
+	// ValidateConfig must not fail with a Value Conversion Error during plan/validate.
+	tfresource.UnitTest(t, tfresource.TestCase{
+		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
+		Steps: []tfresource.TestStep{{
+			Config: `
+provider "shopify" {
+  store_domain = "example.myshopify.com"
+  access_token = "unused"
+}
+
+resource "shopify_metaobject_definition" "child" {
+  type = "tfacc_child"
+  name = "Child"
+  field {
+    key  = "title"
+    name = "Title"
+    type = "single_line_text_field"
+  }
+}
+
+resource "shopify_metaobject_definition" "parent" {
+  type = "tfacc_parent"
+  name = "Parent"
+  field {
+    key  = "items"
+    name = "Items"
+    type = "list.metaobject_reference"
+    validations = {
+      metaobject_definition_id = shopify_metaobject_definition.child.id
+    }
+  }
+}
+`,
+			PlanOnly:           true,
+			ExpectNonEmptyPlan: true,
+		}},
+	})
+}
+
 type rewriteTransport struct {
 	target *url.URL
 	base   http.RoundTripper
